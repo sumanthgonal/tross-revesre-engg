@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query
 
 from app.extractors.jsonld import extract_graph, find_person
-from app.models.schema import ErrorResponse, Meta, ProfileResponse
+from app.models.schema import ErrorResponse, Meta, ProfileResponse, RetrievalSource
 from app.normalizers.profile import normalize
 from app.services.cache import cache
+from app.services import samples
 from app.services.fetcher import FetchError, fetch_profile_html
 from app.utils.linkedin_url import InvalidProfileURL, parse_profile_url
 
@@ -30,6 +31,14 @@ router = APIRouter()
 async def get_profile(
     url: str = Query(..., description="A LinkedIn profile URL, e.g. https://www.linkedin.com/in/satyanadella"),
     refresh: bool = Query(False, description="Bypass the cache for this request."),
+    source: RetrievalSource = Query(
+        RetrievalSource.LIVE,
+        description=(
+            "'live' fetches from LinkedIn. 'sample' serves a stored capture through "
+            "the same pipeline, for use where LinkedIn soft-blocks the host's IP "
+            "range. A failed live fetch never falls back to a sample."
+        ),
+    ),
 ):
     try:
         vanity, canonical_url = parse_profile_url(url)
@@ -43,7 +52,15 @@ async def get_profile(
         cache.clear()
 
     async def build():
-        html = await fetch_profile_html(canonical_url)
+        if source is RetrievalSource.SAMPLE:
+            html = samples.load(vanity)
+            if html is None:
+                raise FileNotFoundError(
+                    f"No stored capture for {vanity!r}. "
+                    f"Available: {', '.join(samples.available())}"
+                )
+        else:
+            html = await fetch_profile_html(canonical_url)
         person = find_person(extract_graph(html))
         if person is None:
             # The page loaded but carried no Person node -- typically an
@@ -60,12 +77,18 @@ async def get_profile(
             "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    cache_key = f"{source.value}:{vanity}"
     try:
-        result, was_cached = await cache.get_or_fetch(vanity, build)
+        result, was_cached = await cache.get_or_fetch(cache_key, build)
     except FetchError as exc:
         raise HTTPException(
             status_code=exc.status_code,
             detail={"error": exc.error_code, "detail": str(exc)},
+        ) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "sample_not_found", "detail": str(exc)},
         ) from exc
     except LookupError as exc:
         raise HTTPException(
@@ -77,6 +100,8 @@ async def get_profile(
         data=result["data"],
         meta=Meta(
             cached=was_cached,
+            source=source,
+            captured_at=samples.CAPTURED_AT if source is RetrievalSource.SAMPLE else None,
             fetched_at=result["fetched_at"],
             source_url=canonical_url,
             coverage=result["coverage"],

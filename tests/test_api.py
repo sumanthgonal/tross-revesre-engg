@@ -116,3 +116,51 @@ async def test_concurrent_requests_coalesce_into_one_fetch(monkeypatch, rich_pro
 
     assert all(r.status_code == 200 for r in responses)
     assert len(calls) == 1, f"expected 1 upstream fetch, got {len(calls)}"
+
+
+class TestSampleMode:
+    """Stored captures must never masquerade as live results."""
+
+    def test_sample_mode_serves_capture_through_real_pipeline(self, client):
+        body = client.get(
+            "/v1/profile", params={"url": URL.replace("satyanadella", "williamhgates"),
+                                   "source": "sample"}
+        ).json()
+        assert body["data"]["name"] == "Bill Gates"
+        assert body["meta"]["source"] == "sample"
+        assert body["meta"]["captured_at"]
+        # The full availability report is produced for samples too.
+        assert body["meta"]["field_availability"]["headline"]["status"] == "redacted"
+
+    def test_live_mode_is_the_default(self, client, stub_fetch, rich_profile):
+        stub_fetch(html=rich_profile)
+        body = client.get("/v1/profile", params={"url": URL}).json()
+        assert body["meta"]["source"] == "live"
+        assert body["meta"]["captured_at"] is None
+
+    def test_failed_live_fetch_does_not_fall_back_to_sample(self, client, stub_fetch):
+        """The whole point: a blocked live fetch must surface as an error."""
+        stub_fetch(error=RateLimited("blocked"))
+        response = client.get(
+            "/v1/profile",
+            params={"url": URL.replace("satyanadella", "williamhgates")},
+        )
+        assert response.status_code == 429
+        assert response.json()["error"] == "rate_limited"
+
+    def test_unknown_sample_returns_404_listing_what_is_held(self, client):
+        response = client.get(
+            "/v1/profile",
+            params={"url": "https://www.linkedin.com/in/nobody", "source": "sample"},
+        )
+        assert response.status_code == 404
+        assert response.json()["error"] == "sample_not_found"
+        assert "williamhgates" in response.json()["detail"]
+
+    def test_sample_and_live_use_separate_cache_entries(self, client, stub_fetch, rich_profile):
+        url = URL.replace("satyanadella", "williamhgates")
+        assert client.get("/v1/profile", params={"url": url, "source": "sample"}).json()["meta"]["cached"] is False
+        stub_fetch(html=rich_profile)
+        live = client.get("/v1/profile", params={"url": url}).json()
+        assert live["meta"]["cached"] is False
+        assert live["meta"]["source"] == "live"

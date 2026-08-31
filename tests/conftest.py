@@ -1,7 +1,7 @@
 import pathlib
 import pytest
 
-FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+FIXTURES = pathlib.Path(__file__).resolve().parent.parent / "app" / "samples"
 
 
 def load(name: str) -> str:

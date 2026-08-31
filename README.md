@@ -1,5 +1,19 @@
 # LinkedIn Public Profile API
 
+**Live:** https://tross-revesre-engg.onrender.com — [`/docs`](https://tross-revesre-engg.onrender.com/docs)
+
+> **Please read before evaluating.** LinkedIn soft-blocks Render's datacenter IP
+> range, so `source=live` from the deployed instance returns `429 rate_limited`.
+> The identical commit returns `200` from a residential connection. To see the
+> full pipeline on the deployed service, use `source=sample`:
+>
+> ```
+> https://tross-revesre-engg.onrender.com/v1/profile?url=https://www.linkedin.com/in/williamhgates&source=sample
+> ```
+>
+> This is documented rather than worked around — see
+> [Known limitations](#known-limitations) #4.
+
 Accepts a LinkedIn profile URL and returns the profile as structured JSON.
 
 Retrieval is plain HTTP against LinkedIn's public endpoints — **no browser, no
@@ -48,6 +62,7 @@ docker run -p 8000:8000 linkedin-profile-api
 |---|---|---|---|
 | `url` | string | yes | LinkedIn profile URL. Accepts `www.`, bare, and country subdomains (`in.linkedin.com`), trailing slashes, tracking query strings, and legacy `/pub/` paths. |
 | `refresh` | bool | no | Bypass the cache. Default `false`. |
+| `source` | enum | no | `live` (default) fetches from LinkedIn. `sample` serves a stored capture through the same pipeline. |
 
 **200 response**
 
@@ -123,6 +138,7 @@ All errors return `{"error": "<code>", "detail": "<message>"}`.
 | 400 | `invalid_url` | Not a LinkedIn profile URL. |
 | 404 | `profile_not_found` | No public profile at that URL. |
 | 422 | `no_public_data` | Page loaded but carried no profile data. |
+| 404 | `sample_not_found` | `source=sample` requested for a profile with no stored capture. |
 | 429 | `rate_limited` | LinkedIn returned 429 or its non-standard 999. |
 | 502 | `upstream_unavailable` | Timeout or transport failure. |
 
@@ -211,6 +227,12 @@ and the `headline` keys elsewhere in the markup belong to the person's *posts*
 ("Reskilling the Workforce on the Road to Economic Recovery"), not their profile.
 Returning `null` with an explanation beats returning a confidently wrong value.
 
+**Samples never masquerade as live data.** A stored capture is served only when
+explicitly requested via `source=sample`, is always labelled in `meta.source`
+with its capture date, and is cached separately from live results. A failed live
+fetch does **not** fall back to a sample — there is a test asserting a blocked
+fetch surfaces as `429` rather than quietly returning stored data.
+
 **Request coalescing.** Ten concurrent requests for one profile produce one
 upstream fetch, so load-testing this endpoint does not translate into parallel
 requests against LinkedIn. Tested in `tests/test_api.py`.
@@ -248,11 +270,20 @@ Measured against live profiles:
    array cannot be distinguished from "withheld." The `note` says so instead of
    claiming the person has none.
 3. **About text is truncated** by LinkedIn to roughly a sentence.
-4. **Datacenter IPs get auth-walled.** LinkedIn serves interstitials to cloud
-   provider ranges more aggressively than to residential ones, so a deployed
-   instance may see `422 no_public_data` where local runs succeed. **This is not
-   worked around.** Proxy rotation or UA cycling would address it and would also
-   convert this into the evasion approach the design deliberately avoids.
+4. **LinkedIn blocks the deployed instance's IP range.** This was predicted and
+   then confirmed in production: the deployed service returns
+   `429 rate_limited`, while the same commit returns `200` from a residential
+   connection. LinkedIn soft-blocks cloud provider ranges far more aggressively
+   than residential ones.
+
+   **This is not worked around.** Proxy rotation, residential proxies, or
+   redeploying until a host works would each address it, and each would convert
+   this into the evasion approach the design deliberately avoids. Instead the
+   block surfaces as an honest typed error, and `source=sample` exists so the
+   pipeline remains evaluable where LinkedIn is unreachable.
+
+   To see live retrieval working, run locally (see Quick start) — the same code
+   path succeeds from a residential connection.
 5. **Schema drift.** If LinkedIn changes its JSON-LD, extractors degrade fields
    rather than failing, and the fixtures make drift visible in tests.
 6. **In-process cache.** Fine for one instance; Redis would be the change for
@@ -264,10 +295,10 @@ Measured against live profiles:
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 57 tests, no network access required
+pytest -q          # 62 tests, no network access required
 ```
 
-Fixtures in `tests/fixtures/` are **real captured pages**, not hand-written HTML.
+Fixtures in `app/samples/` are **real captured pages**, not hand-written HTML.
 Fabricated fixtures would test the parser against assumptions about LinkedIn's
 output rather than against its actual output. Only genuinely degenerate cases
 (malformed JSON, empty pages) are synthesised, where there is no shape to get
@@ -286,8 +317,10 @@ app/
 ├── main.py                 FastAPI app, error rendering
 ├── config.py               env-overridable settings
 ├── api/profile.py          the endpoint
+├── samples/                real captured pages (source=sample, and test fixtures)
 ├── services/
 │   ├── fetcher.py          unauthenticated HTTP + typed errors
+│   ├── samples.py          stored-capture loader
 │   └── cache.py            TTL cache + request coalescing
 ├── extractors/
 │   ├── masking.py          asterisk-redaction detection

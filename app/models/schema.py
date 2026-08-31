@@ -104,8 +104,17 @@ class Coverage(BaseModel):
     empty: int = 0
 
 
+class RetrievalSource(str, Enum):
+    """Whether the page came from LinkedIn now, or from a stored capture."""
+
+    LIVE = "live"
+    SAMPLE = "sample"
+
+
 class Meta(BaseModel):
     cached: bool
+    source: RetrievalSource = RetrievalSource.LIVE
+    captured_at: Optional[str] = None
     fetched_at: str
     source_url: str
     coverage: Coverage
