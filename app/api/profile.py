@@ -27,9 +27,19 @@ router = APIRouter()
         502: {"model": ErrorResponse},
     },
     summary="Fetch a LinkedIn profile as structured JSON",
+    description=(
+        "Returns profile data plus a per-field availability report.\n\n"
+        "**From the deployed instance, set `source` to `sample`** \u2014 LinkedIn blocks "
+        "this host's IP range, so `live` returns `429`. Captures are held for "
+        "`williamhgates`, `satyanadella` and `jeffweiner08`."
+    ),
 )
 async def get_profile(
-    url: str = Query(..., description="A LinkedIn profile URL, e.g. https://www.linkedin.com/in/satyanadella"),
+    url: str = Query(
+        ...,
+        description="A LinkedIn profile URL.",
+        examples=["https://www.linkedin.com/in/williamhgates"],
+    ),
     refresh: bool = Query(False, description="Bypass the cache for this request."),
     source: RetrievalSource = Query(
         RetrievalSource.LIVE,

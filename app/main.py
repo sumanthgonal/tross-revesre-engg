@@ -16,13 +16,35 @@ app = FastAPI(
     version="1.0.0",
     description=(
         "Structured JSON for a LinkedIn profile URL, extracted from LinkedIn's "
-        "publicly served representation using direct HTTP requests -- no browser "
-        "automation and no authenticated session.\n\n"
-        "LinkedIn redacts several fields for unauthenticated clients. Rather than "
-        "returning bare nulls, every response carries `meta.field_availability` "
-        "explaining, per field, whether the value was available, partial, "
-        "redacted by LinkedIn, unavailable, or genuinely empty."
-    ),
+        "publicly served representation using direct HTTP requests \u2014 **no browser "
+        "automation and no authenticated session.** The service holds no credentials.\n\n"
+        "---\n\n"
+        "### \u26a0\ufe0f Read this before clicking *Try it out*\n\n"
+        "LinkedIn soft-blocks this host's datacenter IP range, so **`source=live` "
+        "returns `429 rate_limited` from here.** The identical code returns `200` "
+        "from a residential connection.\n\n"
+        "**To see a full response, set `source` to `sample`.** That serves a real "
+        "captured page through the identical pipeline, labelled as such in "
+        "`meta.source`. Captures are held for: `williamhgates`, `satyanadella`, "
+        "`jeffweiner08`.\n\n"
+        "A failed live fetch never silently falls back to a sample \u2014 the block "
+        "surfaces as an honest error instead.\n\n"
+        "---\n\n"
+        "### Field availability\n\n"
+        "LinkedIn redacts several fields for unauthenticated clients, so a `null` is "
+        "ambiguous on its own. Every response carries `meta.field_availability` "
+        "explaining, per field, which of these applies:\n\n"
+        "| Status | Meaning |\n"
+        "|---|---|\n"
+        "| `available` | Extracted cleanly. |\n"
+        "| `partial` | Some components present, others redacted or truncated. |\n"
+        "| `redacted` | Present but asterisk-masked by LinkedIn. |\n"
+        "| `unavailable` | Absent from the public representation entirely. |\n"
+        "| `empty` | Key present with no entries \u2014 see the `note`. |\n\n"
+        "`confidence` is derived from `source`, not hand-assigned: `json_ld` \u2192 high, "
+        "`og_meta` / `title_parse` \u2192 medium.\n\n"
+        "Source: https://github.com/sumanthgonal/tross-revesre-engg"
+    )
 )
 app.include_router(profile_router)
 
