@@ -2,10 +2,20 @@
 
 **Live:** https://tross-revesre-engg.onrender.com — [`/docs`](https://tross-revesre-engg.onrender.com/docs)
 
-> **Please read before evaluating.** LinkedIn soft-blocks Render's datacenter IP
-> range, so `source=live` from the deployed instance returns `429 rate_limited`.
-> The identical commit returns `200` from a residential connection. To see the
-> full pipeline on the deployed service, use `source=sample`:
+> **Please read before evaluating — this approach has a hard scope limit.**
+>
+> LinkedIn serves public structured data for **Influencer and public-figure
+> profiles only**. Ordinary member profiles return a ~1.5KB auth wall with no
+> profile data at all, and the API reports this as `403 profile_not_public`.
+> No amount of parsing fixes that: the data is not sent.
+>
+> Verified on one machine, seconds apart: `williamhgates`, `satyanadella` and
+> `jeffweiner08` all returned `200` with full JSON-LD, while an ordinary member
+> profile returned `999` + auth wall on every attempt.
+>
+> Separately, LinkedIn soft-blocks Render's datacenter IP range, so `source=live`
+> from the deployed instance is unreliable even for profiles that do work. To see
+> the full pipeline on the deployed service, use `source=sample`:
 >
 > ```
 > https://tross-revesre-engg.onrender.com/v1/profile?url=https://www.linkedin.com/in/williamhgates&source=sample
@@ -136,6 +146,7 @@ All errors return `{"error": "<code>", "detail": "<message>"}`.
 | Status | Code | Cause |
 |---|---|---|
 | 400 | `invalid_url` | Not a LinkedIn profile URL. |
+| 403 | `profile_not_public` | LinkedIn withholds this profile from unauthenticated clients (ordinary member profiles). Retrying will not help. |
 | 404 | `profile_not_found` | No public profile at that URL. |
 | 422 | `no_public_data` | Page loaded but carried no profile data. |
 | 404 | `sample_not_found` | `source=sample` requested for a profile with no stored capture. |
@@ -246,7 +257,12 @@ masked anyway, nothing is lost by declining to guess.
 
 ## Coverage
 
-Measured against live profiles:
+**Scope first: this table applies only to profiles LinkedIn publishes publicly
+(Influencer / public-figure accounts). For ordinary member profiles, coverage is
+zero — LinkedIn returns an auth wall with no structured data, and the API reports
+`403 profile_not_public`.**
+
+For profiles that are served publicly:
 
 | Field | Status | Notes |
 |---|---|---|
@@ -263,14 +279,23 @@ Measured against live profiles:
 
 ## Known limitations
 
-1. **Roughly half the requested fields are unavailable.** Headline, skills,
+1. **Only public-figure profiles work at all.** This is the dominant limitation
+   and it constrains everything else. LinkedIn serves public structured data for
+   Influencer and similar high-profile accounts; ordinary member profiles are
+   auth-walled entirely and return no data. An authenticated session would be
+   required to reach them, which this implementation deliberately does not do
+   (see *Why the unauthenticated path*). The API reports this distinctly as
+   `403 profile_not_public` rather than as a transient error, because retrying
+   cannot help.
+
+2. **For profiles that do work, roughly half the requested fields are unavailable.** Headline, skills,
    certifications and job titles are withheld from unauthenticated clients. This
    is a property of the chosen approach, reported per request rather than hidden.
-2. **`empty` is genuinely ambiguous.** For `education` and `languages` an empty
+3. **`empty` is genuinely ambiguous.** For `education` and `languages` an empty
    array cannot be distinguished from "withheld." The `note` says so instead of
    claiming the person has none.
-3. **About text is truncated** by LinkedIn to roughly a sentence.
-4. **LinkedIn blocks the deployed instance's IP range.** This was predicted and
+4. **About text is truncated** by LinkedIn to roughly a sentence.
+5. **LinkedIn blocks the deployed instance's IP range.** This was predicted and
    then confirmed in production: the deployed service returns
    `429 rate_limited`, while the same commit returns `200` from a residential
    connection. LinkedIn soft-blocks cloud provider ranges far more aggressively
@@ -284,11 +309,11 @@ Measured against live profiles:
 
    To see live retrieval working, run locally (see Quick start) — the same code
    path succeeds from a residential connection.
-5. **Schema drift.** If LinkedIn changes its JSON-LD, extractors degrade fields
+6. **Schema drift.** If LinkedIn changes its JSON-LD, extractors degrade fields
    rather than failing, and the fixtures make drift visible in tests.
-6. **In-process cache.** Fine for one instance; Redis would be the change for
+7. **In-process cache.** Fine for one instance; Redis would be the change for
    horizontal scaling.
-7. **No rate limiting on the public endpoint itself.** A production deployment
+8. **No rate limiting on the public endpoint itself.** A production deployment
    should add per-client throttling.
 
 ## Testing

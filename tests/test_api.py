@@ -7,7 +7,12 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.cache import cache
-from app.services.fetcher import ProfileNotFound, RateLimited, UpstreamUnavailable
+from app.services.fetcher import (
+    ProfileNotFound,
+    ProfileNotPublic,
+    RateLimited,
+    UpstreamUnavailable,
+)
 
 URL = "https://www.linkedin.com/in/satyanadella"
 
@@ -78,6 +83,7 @@ def test_page_without_profile_data_returns_422(client, stub_fetch):
     [
         (ProfileNotFound("gone"), 404, "profile_not_found"),
         (RateLimited("slow down"), 429, "rate_limited"),
+        (ProfileNotPublic("auth-walled"), 403, "profile_not_public"),
         (UpstreamUnavailable("boom"), 502, "upstream_unavailable"),
     ],
 )
