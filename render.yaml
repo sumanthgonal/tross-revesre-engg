@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: linkedin-profile-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: CACHE_TTL_SECONDS
+        value: "3600"
+      - key: REQUEST_TIMEOUT
+        value: "20"
